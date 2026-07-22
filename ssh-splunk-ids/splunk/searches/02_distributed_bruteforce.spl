@@ -1,0 +1,17 @@
+# =============================================================================
+# SSH Brute-Force — Distributed (slow/low-and-slow)
+# Same source hits multiple users over 1 hour with low per-burst volume
+# =============================================================================
+
+index=ssh_security sourcetype=linux:secure OR sourcetype=WinEventLog:OpenSSH OR sourcetype=openssh:log
+| rex field=_raw "Failed password for (?:invalid user )?(?<ssh_user>\S+)"
+| rex field=_raw "from (?<src_ip>\d{1,3}(?:\.\d{1,3}){3})"
+| rex field=_raw "from (?<src_ip6>[0-9a-fA-F:]+)"
+| eval src_ip=coalesce(src_ip, src_ip6)
+| search src_ip=* (_raw="*Failed password*" OR _raw="*Invalid user*")
+| stats count as failed_attempts dc(ssh_user) as unique_users values(ssh_user) as users by src_ip host
+| where failed_attempts >= 5 AND unique_users >= 3
+| eval severity="medium"
+| eval alert_type="ssh_distributed_bruteforce"
+| eval description="Distributed SSH attack: ".src_ip." tried ".unique_users." users (".failed_attempts." attempts)"
+| table host src_ip failed_attempts unique_users users severity alert_type description

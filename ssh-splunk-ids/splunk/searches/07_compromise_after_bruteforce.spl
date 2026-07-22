@@ -1,0 +1,24 @@
+# =============================================================================
+# Success After Brute-Force — Compromise Indicator
+# Successful auth from IP that had 5+ failures in prior 30 minutes
+# =============================================================================
+
+index=ssh_security sourcetype=linux:secure OR sourcetype=WinEventLog:OpenSSH OR sourcetype=openssh:log earliest=-1h
+| rex field=_raw "from (?<src_ip>\d{1,3}(?:\.\d{1,3}){3})"
+| rex field=_raw "(?:Failed password for (?:invalid user )?|Accepted (?:password|publickey) for )(?<ssh_user>\S+)"
+| eval event_type=case(
+    match(_raw, "Failed password|Invalid user"), "failure",
+    match(_raw, "Accepted"), "success",
+    true(), "other")
+| search src_ip=* event_type=* event_type!="other"
+| stats 
+    count(eval(event_type="failure")) as failures
+    count(eval(event_type="success")) as successes
+    values(eval(if(event_type="success", ssh_user, null()))) as success_user
+    by src_ip host
+| where failures >= 5 AND successes >= 1
+| lookup deception_users_lookup username as success_user OUTPUT description enabled
+| eval severity=if(enabled=1, "critical", "critical")
+| eval alert_type="ssh_compromise_after_bruteforce"
+| eval description="Possible compromise: ".src_ip." had ".failures." failures then successful login as ".success_user." on ".host
+| table host src_ip failures successes success_user severity alert_type description

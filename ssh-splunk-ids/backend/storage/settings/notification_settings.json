@@ -1,0 +1,4 @@
+{
+  "email": "soc@example.com",
+  "webhook": "https://hooks.example.com/splunk/ssh-alerts"
+}

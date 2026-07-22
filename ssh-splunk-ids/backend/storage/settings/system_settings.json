@@ -1,0 +1,8 @@
+{
+  "splunkHost": "https://localhost:8089",
+  "splunkToken": "",
+  "index": "ssh_security",
+  "appName": "ssh_adaptive_ids",
+  "sigmaMultiplier": 3,
+  "bruteforceThreshold": 10
+}
