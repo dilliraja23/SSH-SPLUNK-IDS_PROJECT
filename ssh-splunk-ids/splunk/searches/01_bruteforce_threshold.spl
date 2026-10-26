@@ -1,0 +1,18 @@
+# =============================================================================
+# SSH Brute-Force Detection — Static Threshold
+# Alert: >10 failed SSH attempts from one IP in 5 minutes
+# =============================================================================
+
+index=ssh_security sourcetype=linux:secure OR sourcetype=WinEventLog:OpenSSH OR sourcetype=openssh:log
+| rex field=_raw "Failed password for (?:invalid user )?(?<ssh_user>\S+)"
+| rex field=_raw "from (?<src_ip>\d{1,3}(?:\.\d{1,3}){3})"
+| rex field=_raw "from (?<src_ip6>[0-9a-fA-F:]+)"
+| eval src_ip=coalesce(src_ip, src_ip6)
+| search ssh_user=* src_ip=* 
+  (_raw="*Failed password*" OR _raw="*Invalid user*" OR _raw="*authentication failure*")
+| stats count as failed_attempts dc(ssh_user) as unique_users values(ssh_user) as targeted_users by src_ip host
+| where failed_attempts >= 10
+| eval severity="high"
+| eval alert_type="ssh_bruteforce_threshold"
+| eval description="SSH brute-force: ".failed_attempts." failures from ".src_ip." targeting ".mvjoin(targeted_users, ", ")
+| table _time host src_ip failed_attempts unique_users targeted_users severity alert_type description

@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+splunk-sdk
+python-dotenv
+pydantic
+pyjwt
+python-multipart
+sqlalchemy
+passlib[bcrypt]

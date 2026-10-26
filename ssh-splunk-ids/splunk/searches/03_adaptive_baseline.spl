@@ -1,0 +1,35 @@
+# =============================================================================
+# Adaptive Baseline Intrusion Detection
+# Compares current 15-min failure rate per host to 14-day rolling baseline
+# Flags when current rate exceeds baseline_mean + (sigma_multiplier * stddev)
+# Requires ~14 days of data for stable baselines; falls back to static threshold
+# =============================================================================
+
+index=ssh_security sourcetype=linux:secure OR sourcetype=WinEventLog:OpenSSH OR sourcetype=openssh:log
+| rex field=_raw "Failed password for (?:invalid user )?(?<ssh_user>\S+)"
+| rex field=_raw "from (?<src_ip>\d{1,3}(?:\.\d{1,3}){3})"
+| search src_ip=* (_raw="*Failed password*" OR _raw="*Invalid user*" OR _raw="*authentication failure*")
+| bin _time span=15m
+| stats count as failures by _time host
+| join type=left host [
+    search index=ssh_security sourcetype=linux:secure OR sourcetype=WinEventLog:OpenSSH OR sourcetype=openssh:log
+    | rex field=_raw "Failed password for (?:invalid user )?(?<ssh_user>\S+)"
+    | search (_raw="*Failed password*" OR _raw="*Invalid user*")
+    | bin _time span=15m
+    | stats count as failures by _time host
+    | where _time < relative_time(now(), "-15m@m")
+    | stats avg(failures) as baseline_mean stdev(failures) as baseline_stddev max(failures) as baseline_max count as baseline_samples by host
+    | eval baseline_stddev=if(isnull(baseline_stddev) OR baseline_stddev=0, 1, baseline_stddev)
+]
+| eval sigma_multiplier=3
+| eval dynamic_threshold=baseline_mean + (sigma_multiplier * baseline_stddev)
+| eval dynamic_threshold=if(baseline_samples < 96, 15, dynamic_threshold)
+| where failures > dynamic_threshold AND failures >= 5
+| eval severity=case(
+    failures > (baseline_mean + 5*baseline_stddev), "critical",
+    failures > (baseline_mean + 3*baseline_stddev), "high",
+    true(), "medium")
+| eval alert_type="ssh_adaptive_baseline_anomaly"
+| eval deviation=round((failures - baseline_mean) / baseline_stddev, 2)
+| eval description="Adaptive baseline breach on ".host.": ".failures." failures in 15m (baseline avg=".round(baseline_mean,1).", threshold=".round(dynamic_threshold,1).", deviation=".deviation."σ)"
+| table _time host failures baseline_mean baseline_stddev dynamic_threshold deviation baseline_samples severity alert_type description

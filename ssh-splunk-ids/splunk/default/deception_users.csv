@@ -1,0 +1,6 @@
+username,severity,description,enabled
+svc_backup_restore,critical,Honey service account - never used in production,1
+administrator_legacy,critical,Retired admin decoy,1
+deploy_ci_readonly,critical,Fake CI deploy account,1
+db_replica_sync,critical,Fake database replication account,1
+monitoring_agent_x,critical,Fake monitoring agent credential,1

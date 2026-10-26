@@ -1,0 +1,22 @@
+# =============================================================================
+# Deception Credential — Post-Alert Enrichment & Response Context
+# Run as secondary search or dashboard drilldown
+# =============================================================================
+
+index=ssh_security src_ip=$src_ip$ earliest=-7d
+| rex field=_raw "Failed password for (?:invalid user )?(?<ssh_user>\S+)"
+| rex field=_raw "from (?<src_ip>\d{1,3}(?:\.\d{1,3}){3})"
+| rex field=_raw "Accepted (?:password|publickey) for (?<ssh_user_success>\S+)"
+| eval ssh_user=coalesce(ssh_user, ssh_user_success)
+| stats 
+    count(eval(match(_raw, "Failed password|Invalid user"))) as total_failures
+    count(eval(match(_raw, "Accepted"))) as total_successes
+    dc(ssh_user) as unique_users
+    values(ssh_user) as all_users
+    values(host) as targeted_hosts
+    earliest(_time) as first_seen
+    latest(_time) as last_seen
+    by src_ip
+| eval attack_duration_hours=round((last_seen - first_seen) / 3600, 2)
+| lookup deception_users_lookup username as all_users OUTPUT description
+| table src_ip total_failures total_successes unique_users all_users targeted_hosts first_seen last_seen attack_duration_hours
